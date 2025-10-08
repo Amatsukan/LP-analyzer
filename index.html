@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="pt-br" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard de Análise de Programação Linear</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- KaTeX for Math Rendering -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
+    <!-- Font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a; /* slate-900 */
+        }
+        .drop-zone {
+            border: 2px dashed #475569; /* slate-600 */
+            transition: all 0.3s ease;
+        }
+        .drop-zone.drag-over {
+            border-color: #818cf8; /* indigo-400 */
+            background-color: #1e293b; /* slate-800 */
+        }
+        .canvas-container {
+            position: relative;
+            height: 500px;
+        }
+        .tab-button {
+            transition: all 0.2s ease-in-out;
+        }
+        .tab-button.active {
+            background-color: #4f46e5; /* indigo-600 */
+            color: #ffffff;
+        }
+        .tab-content {
+            display: none;
+        }
+        .tab-content.active {
+            display: block;
+        }
+        #tooltip {
+            position: absolute;
+            display: none;
+            padding: 8px 12px;
+            background-color: rgba(15, 23, 42, 0.9);
+            border: 1px solid #334155;
+            color: #e2e8f0;
+            border-radius: 6px;
+            pointer-events: none;
+            font-size: 12px;
+            white-space: pre-wrap;
+            z-index: 10;
+        }
+        /* KaTeX styling */
+        .katex { font-size: 1.1em !important; }
+    </style>
+</head>
+<body class="text-slate-300 p-4 sm-p-6">
+
+    <div class="max-w-7xl mx-auto">
+        <header class="text-center mb-6">
+            <h1 class="text-3xl sm:text-4xl font-bold text-white">Dashboard de Análise de PL</h1>
+            <p class="text-slate-400 mt-2">Uma ferramenta interativa para cientistas de dados explorarem modelos de otimização.</p>
+        </header>
+
+        <!-- Área de Upload -->
+        <div id="upload-container" class="max-w-3xl mx-auto mb-8">
+            <div id="drop-zone" class="drop-zone w-full rounded-lg p-10 text-center cursor-pointer bg-slate-800/50 hover:bg-slate-800">
+                <input type="file" id="file-input" class="hidden" accept=".json">
+                 <svg class="mx-auto h-12 w-12 text-slate-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m.75 12 3 3m0 0 3-3m-3 3v-6m-1.5-9H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
+                </svg>
+                <p class="text-slate-400 mt-4">Arraste o arquivo <code class="bg-slate-700 text-indigo-400 px-1 rounded">.json</code> aqui ou clique para selecionar.</p>
+                <p id="file-name" class="text-indigo-400 mt-2 font-semibold"></p>
+            </div>
+        </div>
+
+        <!-- Container dos Resultados (inicialmente oculto) -->
+        <main id="results-container" class="hidden">
+            <!-- Navegação em Abas -->
+            <div class="mb-6 border-b border-slate-700">
+                <nav class="flex flex-wrap space-x-2" aria-label="Tabs">
+                    <button class="tab-button active" data-tab="dashboard">Dashboard</button>
+                    <button class="tab-button" data-tab="objective">Análise da F.O.</button>
+                    <button class="tab-button" data-tab="solution">Análise da Solução</button>
+                    <button class="tab-button" data-tab="structure">Estrutura do Modelo</button>
+                    <button class="tab-button" data-tab="math">Notação Matemática</button>
+                    <button class="tab-button" data-tab="mapping">Mapeamento de IDs</button>
+                </nav>
+            </div>
+
+            <!-- Conteúdo das Abas -->
+            <div id="tab-content-container">
+                <!-- Dashboard -->
+                <div id="tab-dashboard" class="tab-content active">
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        <div class="bg-slate-800 p-6 rounded-lg flex items-center space-x-4">
+                            <div class="bg-green-500/10 p-3 rounded-full"><svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg></div>
+                            <div>
+                                <h3 class="font-semibold text-slate-400">Status da Solução</h3>
+                                <p id="solution-status" class="text-xl font-bold text-green-400"></p>
+                            </div>
+                        </div>
+                        <div class="bg-slate-800 p-6 rounded-lg flex items-center space-x-4">
+                            <div class="bg-indigo-500/10 p-3 rounded-full"><svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2" /></svg></div>
+                            <div>
+                                <h3 class="font-semibold text-slate-400">Valor da Função Objetivo</h3>
+                                <p id="objective-value" class="text-xl font-bold text-indigo-400"></p>
+                            </div>
+                        </div>
+                        <div class="bg-slate-800 p-6 rounded-lg flex items-center space-x-4">
+                            <div class="bg-sky-500/10 p-3 rounded-full"><svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg></div>
+                            <div>
+                                <h3 class="font-semibold text-slate-400">Estrutura</h3>
+                                <p id="model-structure" class="text-lg font-semibold text-slate-300"></p>
+                            </div>
+                        </div>
+                    </div>
+                     <div class="mt-6 bg-slate-800 p-6 rounded-lg">
+                        <h2 class="text-xl font-bold mb-4 text-white">Análise das Restrições</h2>
+                        <div class="overflow-auto max-h-[60vh]">
+                            <table class="w-full text-left">
+                                <thead class="bg-slate-700 sticky top-0">
+                                    <tr>
+                                        <th class="p-3">ID da Restrição</th>
+                                        <th class="p-3">Limite Inferior</th>
+                                        <th class="p-3">Valor Calculado</th>
+                                        <th class="p-3">Limite Superior</th>
+                                        <th class="p-3">Folga (Slack)</th>
+                                        <th class="p-3">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="restrictions-tbody" class="divide-y divide-slate-700/50"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Análise da Função Objetivo -->
+                <div id="tab-objective" class="tab-content">
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+                        <div class="bg-slate-800 p-6 rounded-lg">
+                             <h3 class="font-semibold text-slate-400 mb-2">Valor Total da F.O.</h3>
+                             <p id="objective-total-val" class="text-2xl font-bold text-indigo-400"></p>
+                        </div>
+                         <div class="bg-slate-800 p-6 rounded-lg">
+                             <h3 class="font-semibold text-slate-400 mb-2">Soma das Contribuições Positivas</h3>
+                             <p id="objective-positive-val" class="text-2xl font-bold text-green-400"></p>
+                        </div>
+                         <div class="bg-slate-800 p-6 rounded-lg">
+                             <h3 class="font-semibold text-slate-400 mb-2">Soma das Contribuições Negativas</h3>
+                             <p id="objective-negative-val" class="text-2xl font-bold text-red-400"></p>
+                        </div>
+                    </div>
+                    <div class="bg-slate-800 p-6 rounded-lg">
+                        <h2 class="text-xl font-bold mb-4 text-white">Detalhamento por Variável</h2>
+                         <div class="overflow-auto max-h-[60vh]">
+                            <table class="w-full text-left">
+                                <thead class="bg-slate-700 sticky top-0">
+                                    <tr>
+                                        <th class="p-3">ID da Variável</th>
+                                        <th class="p-3">Coeficiente (Peso)</th>
+                                        <th class="p-3">Valor na Solução</th>
+                                        <th class="p-3">Contribuição Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="objective-tbody" class="divide-y divide-slate-700/50"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Análise da Solução -->
+                <div id="tab-solution" class="tab-content">
+                     <div class="bg-slate-800 p-4 sm:p-6 rounded-lg canvas-container">
+                        <canvas id="solutionChart"></canvas>
+                     </div>
+                </div>
+
+                <!-- Estrutura do Modelo -->
+                <div id="tab-structure" class="tab-content">
+                    <div class="flex flex-col lg:flex-row gap-6">
+                        <div class="flex-1 min-w-0">
+                             <div class="flex items-center gap-4 mb-4">
+                                <input type="text" id="var-search" placeholder="Pesquisar Var (ex: v_10)" class="bg-slate-700 text-white rounded-md px-3 py-2 w-full">
+                                <input type="text" id="rest-search" placeholder="Pesquisar Rest (ex: r_5)" class="bg-slate-700 text-white rounded-md px-3 py-2 w-full">
+                            </div>
+                             <div class="bg-slate-800 p-4 sm:p-6 rounded-lg">
+                                 <div class="flex justify-between items-center mb-4 px-4">
+                                    <h3 class="text-lg font-bold text-sky-400">Variáveis</h3>
+                                    <h3 class="text-lg font-bold text-amber-400">Restrições</h3>
+                                </div>
+                                <div class="canvas-container relative">
+                                    <canvas id="structureGraph"></canvas>
+                                    <div id="tooltip"></div>
+                                </div>
+                            </div>
+                            <p id="structure-footer" class="text-sm text-slate-500 mt-2 text-center">Clique num nó para analisar as suas conexões.</p>
+                        </div>
+                        <div id="structure-info-panel" class="bg-slate-800 p-6 rounded-lg hidden lg:block lg:w-96 flex-shrink-0 overflow-auto max-h-[580px]">
+                            <p class="text-slate-400">Clique num nó do grafo ou pesquise um ID para ver a análise detalhada.</p>
+                        </div>
+                    </div>
+                </div>
+
+
+                <!-- Notação Matemática -->
+                <div id="tab-math" class="tab-content">
+                    <div class="bg-slate-800 p-6 rounded-lg space-y-8 text-slate-300 overflow-auto max-h-[75vh]">
+                        <div>
+                            <h2 class="text-2xl font-bold mb-3 text-white">Função Objetivo</h2>
+                            <div id="math-objective" class="p-4 bg-slate-900/50 rounded-md overflow-x-auto"></div>
+                        </div>
+                        <div>
+                            <h2 class="text-2xl font-bold mb-3 text-white">Variáveis de Decisão</h2>
+                            <div id="math-variables" class="p-4 bg-slate-900/50 rounded-md overflow-x-auto"></div>
+                        </div>
+                        <div>
+                            <h2 class="text-2xl font-bold mb-3 text-white">Restrições</h2>
+                            <div id="math-constraints" class="space-y-4 p-4 bg-slate-900/50 rounded-md overflow-x-auto"></div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Mapeamento de IDs -->
+                <div id="tab-mapping" class="tab-content">
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <div class="bg-slate-800 p-6 rounded-lg">
+                            <h2 class="text-xl font-bold mb-4 text-white">Mapeamento de Variáveis</h2>
+                            <div class="overflow-auto max-h-[65vh]">
+                                <table class="w-full text-left">
+                                    <thead class="bg-slate-700 sticky top-0">
+                                        <tr>
+                                            <th class="p-3">ID Mapeado</th>
+                                            <th class="p-3">Nome Original</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="mapping-vars-tbody" class="divide-y divide-slate-700/50"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="bg-slate-800 p-6 rounded-lg">
+                            <h2 class="text-xl font-bold mb-4 text-white">Mapeamento de Restrições</h2>
+                            <div class="overflow-auto max-h-[65vh]">
+                                <table class="w-full text-left">
+                                    <thead class="bg-slate-700 sticky top-0">
+                                        <tr>
+                                            <th class="p-3">ID Mapeado</th>
+                                            <th class="p-3">Nome Original</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="mapping-rests-tbody" class="divide-y divide-slate-700/50"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </main>
+    </div>
+
+    <script>
+        // --- Global State ---
+        let modelData = {};
+        let graphInstance = null;
+        
+        // --- Elementos do DOM ---
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const fileNameDisplay = document.getElementById('file-name');
+        const resultsContainer = document.getElementById('results-container');
+        const tabButtons = document.querySelectorAll('.tab-button');
+        const tabContents = document.querySelectorAll('.tab-content');
+        const tooltip = document.getElementById('tooltip');
+
+        let solutionChartInstance = null;
+        
+        // --- Funções Utilitárias ---
+        const truncate = (str, len = 15) => {
+            if (!str || typeof str !== 'string') return '';
+            if (str.length <= len) return str;
+            const separator = '...';
+            const charsToShow = len - separator.length;
+            const frontChars = Math.ceil(charsToShow / 2);
+            const backChars = Math.floor(charsToShow / 2);
+            return str.substring(0, frontChars) + separator + str.substring(str.length - backChars);
+        };
+        const formatNumber = (num, def = 'N/A') => (isFinite(num) ? num.toFixed(4) : def);
+
+        // --- Lógica de Upload ---
+        dropZone.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', (e) => handleFiles(e.target.files));
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+        dropZone.addEventListener('dragleave', (e) => { e.preventDefault(); dropZone.classList.remove('drag-over'); });
+        dropZone.addEventListener('drop', (e) => { e.preventDefault(); dropZone.classList.remove('drag-over'); handleFiles(e.dataTransfer.files); });
+
+        function handleFiles(files) {
+            if (files.length === 0) return;
+            const file = files[0];
+            if (!file.type.match('application/json')) {
+                alert('Por favor, envie um arquivo JSON válido.');
+                return;
+            }
+            fileNameDisplay.textContent = file.name;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    processAndVisualize(JSON.parse(e.target.result));
+                } catch (error) {
+                    alert('Erro ao processar o arquivo JSON. Verifique o formato.');
+                    console.error(error);
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        // --- Lógica das Abas ---
+        tabButtons.forEach(button => {
+            button.addEventListener('click', () => {
+                tabButtons.forEach(btn => btn.classList.remove('active'));
+                button.classList.add('active');
+                
+                tabContents.forEach(content => content.classList.remove('active'));
+                const activeTab = document.getElementById('tab-' + button.dataset.tab);
+                activeTab.classList.add('active');
+
+                if (button.dataset.tab === 'structure' && graphInstance) {
+                    graphInstance.resize();
+                }
+            });
+            button.classList.add('py-2', 'px-4', 'font-semibold', 'rounded-md', 'text-slate-300', 'hover:bg-slate-700', 'mb-2');
+        });
+
+        // --- Função Principal ---
+        function processAndVisualize(data) {
+            const params = data.json_input.params;
+            const result = data.response.result;
+            
+            const allVarNames = [...new Set([...params.goal.map(v => v.name), ...params.restrictions.flatMap(r => r.variables.map(v => v.name))])].sort();
+            const restrictionNames = params.restrictions.map(r => r.name).sort();
+
+            const varNameIdMap = new Map(allVarNames.map((name, i) => [name, i]));
+            const restNameIdMap = new Map(restrictionNames.map((name, i) => [name, i]));
+            
+            const solutionMap = new Map(result.goal.map(item => [item.name, item.value]));
+
+            modelData = { params, result, allVarNames, restrictionNames, varNameIdMap, restNameIdMap, solutionMap };
+
+            document.getElementById('solution-status').textContent = result.status;
+            document.getElementById('objective-value').textContent = parseFloat(result.numeric_value).toFixed(4);
+            document.getElementById('model-structure').textContent = `${allVarNames.length} variáveis, ${restrictionNames.length} restrições`;
+            
+            renderObjectiveAnalysis(params.goal, result.numeric_value, varNameIdMap, solutionMap);
+            drawSolutionChart(result.goal, varNameIdMap);
+            setupStructureGraph();
+            renderRestrictionsTable(params.restrictions, solutionMap, restNameIdMap);
+            renderMathNotation(params, allVarNames, varNameIdMap, restNameIdMap);
+            renderIdMappingTables(varNameIdMap, restNameIdMap);
+
+            resultsContainer.classList.remove('hidden');
+
+            if (window.renderMathInElement) {
+                renderMathInElement(document.getElementById('results-container'), {
+                    delimiters: [ {left: "$$", right: "$$", display: true}, {left: "$", right: "$", display: false} ],
+                    throwOnError: false
+                });
+            }
+        }
+
+        // --- Funções de Gráficos e Tabelas ---
+        function renderObjectiveAnalysis(goal, resultValue, varNameIdMap, solutionMap) {
+            const tbody = document.getElementById('objective-tbody');
+            tbody.innerHTML = '';
+            document.getElementById('objective-total-val').textContent = formatNumber(resultValue);
+            let totalPositive = 0, totalNegative = 0;
+            const sortedGoal = [...goal].sort((a,b) => varNameIdMap.get(a.name) - varNameIdMap.get(b.name));
+            sortedGoal.forEach(v => {
+                const solutionValue = solutionMap.get(v.name) || 0;
+                const contribution = v.weight * solutionValue;
+                if (contribution > 0) totalPositive += contribution;
+                if (contribution < 0) totalNegative += contribution;
+                tbody.innerHTML += `<tr class="hover:bg-slate-700/50"><td class="p-3 font-mono font-bold text-sky-400" title="${v.name}">v_${varNameIdMap.get(v.name)}</td><td class="p-3 font-mono ${v.weight > 0 ? 'text-green-400' : 'text-red-400'}">${formatNumber(v.weight)}</td><td class="p-3 font-mono">${formatNumber(solutionValue)}</td><td class="p-3 font-mono font-bold ${contribution > 0 ? 'text-green-400' : contribution < 0 ? 'text-red-400' : ''}">${formatNumber(contribution)}</td></tr>`;
+            });
+            document.getElementById('objective-positive-val').textContent = formatNumber(totalPositive);
+            document.getElementById('objective-negative-val').textContent = formatNumber(totalNegative);
+        }
+
+        function drawSolutionChart(solutionData, varNameIdMap) {
+            const ctx = document.getElementById('solutionChart').getContext('2d');
+            const sortedSolutionData = [...solutionData].sort((a, b) => varNameIdMap.get(a.name) - varNameIdMap.get(b.name));
+            const originalLabels = sortedSolutionData.map(item => item.name);
+            const mappedLabels = sortedSolutionData.map(item => `v_${varNameIdMap.get(item.name)}`);
+            const values = sortedSolutionData.map(item => item.value);
+            if (solutionChartInstance) solutionChartInstance.destroy();
+            solutionChartInstance = new Chart(ctx, { type: 'bar', data: { labels: mappedLabels, datasets: [{ label: 'Valor na Solução', data: values, backgroundColor: 'rgba(99, 102, 241, 0.7)', borderColor: 'rgba(129, 140, 248, 1)', borderWidth: 1, borderRadius: 4, }] }, options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { color: '#94a3b8' }, grid: { color: '#334155' } }, x: { ticks: { color: '#94a3b8' }, grid: { display: false } } }, plugins: { legend: { display: false }, tooltip: { callbacks: { title: (tooltipItems) => originalLabels[tooltipItems[0].dataIndex] } } } } });
+        }
+        
+       function setupStructureGraph() {
+            if (graphInstance) {
+                graphInstance.destroy();
+            }
+            const { params, allVarNames, restrictionNames, varNameIdMap, restNameIdMap } = modelData;
+            const canvas = document.getElementById('structureGraph');
+            const varSearch = document.getElementById('var-search');
+            const restSearch = document.getElementById('rest-search');
+            const ctx = canvas.getContext('2d');
+
+            const varNodes = allVarNames.map(name => ({ id: `v_${varNameIdMap.get(name)}`, originalName: name, type: 'variable', radius: 4, x: 0, y: 0, neighbors: new Set() }));
+            const restNodes = restrictionNames.map(name => ({ id: `r_${restNameIdMap.get(name)}`, originalName: name, type: 'restriction', radius: 4, x: 0, y: 0, neighbors: new Set() }));
+            
+            const nodes = [...varNodes, ...restNodes];
+            const nodeMap = new Map(nodes.map(n => [n.id, n]));
+
+            params.restrictions.forEach(r => {
+                const rNode = nodeMap.get(`r_${restNameIdMap.get(r.name)}`);
+                r.variables.forEach(v => {
+                    const vNode = nodeMap.get(`v_${varNameIdMap.get(v.name)}`);
+                    if (rNode && vNode) {
+                        rNode.neighbors.add(vNode);
+                        vNode.neighbors.add(rNode);
+                    }
+                });
+            });
+
+            let selectedNode = null;
+
+            const resize = () => {
+                const container = canvas.parentElement;
+                canvas.width = container.clientWidth;
+                canvas.height = container.clientHeight;
+                calculateLayout();
+                draw();
+            };
+            
+            const calculateLayout = () => {
+                const width = canvas.width;
+                const height = canvas.height;
+                const varX = width * 0.2;
+                const restX = width * 0.8;
+
+                // Initial layout
+                varNodes.forEach((node, i) => {
+                    node.x = varX;
+                    node.y = (i + 1) * (height / (varNodes.length + 1));
+                });
+                restNodes.forEach((node, i) => {
+                    node.x = restX;
+                    node.y = (i + 1) * (height / (restNodes.length + 1));
+                });
+
+                // Barycenter heuristic to minimize crossings
+                for (let iter = 0; iter < 10; iter++) {
+                    [restNodes, varNodes].forEach((partition) => {
+                        partition.forEach(node => {
+                            node.barycenter = node.neighbors.size > 0 ? [...node.neighbors].reduce((sum, neighbor) => sum + neighbor.y, 0) / node.neighbors.size : node.y;
+                        });
+                        partition.sort((a, b) => a.barycenter - b.barycenter);
+                        partition.forEach((node, i) => {
+                            node.y = (i + 1) * (height / (partition.length + 1));
+                        });
+                    });
+                }
+            };
+
+            const draw = () => {
+                 if (!ctx) return;
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                const highlightedEdges = new Set();
+                const neighbors = new Set();
+                if (selectedNode) {
+                    neighbors.add(selectedNode);
+                    selectedNode.neighbors.forEach(neighbor => {
+                        neighbors.add(neighbor);
+                        highlightedEdges.add(`${selectedNode.id}-${neighbor.id}`);
+                        highlightedEdges.add(`${neighbor.id}-${selectedNode.id}`);
+                    });
+                }
+                
+                varNodes.forEach(node => {
+                    node.neighbors.forEach(neighbor => {
+                        const isHighlighted = highlightedEdges.has(`${node.id}-${neighbor.id}`);
+                        ctx.beginPath();
+                        ctx.moveTo(node.x, node.y);
+                        ctx.lineTo(neighbor.x, neighbor.y);
+                        ctx.strokeStyle = isHighlighted ? '#a5b4fc' : (selectedNode ? '#334155' : '#475569');
+                        ctx.lineWidth = isHighlighted ? 1 : 0.5;
+                        ctx.stroke();
+                    });
+                });
+
+                nodes.forEach(node => {
+                    const isHighlighted = neighbors.has(node);
+                    ctx.beginPath();
+                    if (node.type === 'variable') {
+                        ctx.fillStyle = isHighlighted ? '#818cf8' : '#4f46e5';
+                        ctx.arc(node.x, node.y, node.radius, 0, 2 * Math.PI);
+                    } else {
+                        ctx.fillStyle = isHighlighted ? '#fbbf24' : '#f59e0b';
+                        ctx.rect(node.x - node.radius, node.y - node.radius, node.radius * 2, node.radius * 2);
+                    }
+                    if (!selectedNode || isHighlighted) {
+                        ctx.fill();
+                    }
+                });
+            };
+            
+            const getNodeAtPos = (x, y) => {
+                for (const node of nodes) {
+                    const dist = Math.sqrt((node.x - x)**2 + (node.y - y)**2);
+                    if (dist < node.radius + 3) return node;
+                }
+                return null;
+            };
+
+            canvas.onclick = e => {
+                const rect = canvas.getBoundingClientRect();
+                const node = getNodeAtPos(e.clientX - rect.left, e.clientY - rect.top);
+                selectedNode = node;
+                draw();
+                if (node) {
+                    updateInfoPanel(node.type === 'variable' ? node.originalName : null, node.type === 'restriction' ? node.originalName : null);
+                }
+            };
+            
+            const handleSearch = (type) => (e) => {
+                const query = e.target.value.toLowerCase().replace(`${type}_`, '');
+                if (!query && query !== '0') {
+                    selectedNode = null;
+                    draw();
+                    return;
+                }
+                const id = parseInt(query, 10);
+                if (isNaN(id)) return;
+
+                const targetId = `${type}_${id}`;
+                selectedNode = nodeMap.get(targetId);
+                draw();
+                if (selectedNode) {
+                     updateInfoPanel(selectedNode.type === 'variable' ? selectedNode.originalName : null, selectedNode.type === 'restriction' ? selectedNode.originalName : null);
+                }
+            };
+
+            varSearch.oninput = handleSearch('v');
+            restSearch.oninput = handleSearch('r');
+            window.addEventListener('resize', resize);
+            
+            resize();
+
+            graphInstance = { resize, destroy: () => {} };
+        }
+
+
+        function updateInfoPanel(varName, restName) {
+            const { params, solutionMap, varNameIdMap, restNameIdMap } = modelData;
+            const infoPanel = document.getElementById('structure-info-panel');
+            infoPanel.classList.remove('hidden');
+            infoPanel.innerHTML = ''; // Clear previous content
+
+            if (varName) {
+                const varId = varNameIdMap.get(varName);
+                const varValue = solutionMap.get(varName);
+                const goalVar = params.goal.find(v => v.name === varName);
+                const varObjectiveCoeff = goalVar ? goalVar.weight : 0;
+                
+                const varDetail = document.createElement('details');
+                varDetail.open = true;
+                varDetail.innerHTML = `
+                    <summary class="text-lg font-bold text-sky-400 mb-2 cursor-pointer">Análise da Variável v_${varId}</summary>
+                    <div class="pl-4 mt-2 space-y-1">
+                        <p class="font-mono text-sm text-slate-400 break-all"><strong>Original:</strong> ${varName}</p>
+                        <p class="font-mono"><strong>Valor:</strong> ${formatNumber(varValue)}</p>
+                        <p class="font-mono"><strong>Coef. F.O.:</strong> ${formatNumber(varObjectiveCoeff)}</p>
+                        <h4 class="font-semibold pt-2">Participa em:</h4>
+                        <div class="overflow-auto max-h-40">
+                         <table class="w-full text-left text-sm">
+                            <thead class="bg-slate-700/50 sticky top-0"><tr><th class="p-2">ID Restrição</th><th class="p-2">Coeficiente</th></tr></thead>
+                            <tbody class="divide-y divide-slate-700/50">
+                                ${params.restrictions.filter(r => r.variables.some(v => v.name === varName))
+                                    .map(r => `<tr><td class="p-2 font-mono">r_${restNameIdMap.get(r.name)}</td><td class="p-2 font-mono">${r.variables.find(v => v.name === varName).weight}</td></tr>`).join('')}
+                            </tbody>
+                         </table>
+                        </div>
+                    </div>
+                `;
+                infoPanel.appendChild(varDetail);
+            }
+
+            if (restName) {
+                const restId = restNameIdMap.get(restName);
+                const restriction = params.restrictions.find(r => r.name === restName);
+                const calculatedValue = restriction.variables.reduce((acc, v) => acc + (v.weight * (solutionMap.get(v.name) || 0)), 0);
+                const lowerBound = restriction.bigger_than !== undefined ? restriction.bigger_than : -Infinity;
+                const upperBound = restriction.less_than !== undefined ? restriction.less_than : Infinity;
+                const epsilon = 1e-6;
+                let status, slack;
+                 if (Math.abs(calculatedValue - lowerBound) < epsilon || Math.abs(calculatedValue - upperBound) < epsilon) {
+                    status = `<span class="px-2 py-1 text-xs font-semibold rounded-full bg-amber-500/10 text-amber-400">Ativa</span>`;
+                    slack = 0.0;
+                } else {
+                    status = `<span class="px-2 py-1 text-xs font-semibold rounded-full bg-sky-500/10 text-sky-400">Inativa</span>`;
+                    slack = isFinite(upperBound) ? upperBound - calculatedValue : calculatedValue - lowerBound;
+                }
+                
+                const restDetail = document.createElement('details');
+                restDetail.open = true;
+                restDetail.innerHTML = `
+                    <summary class="text-lg font-bold text-amber-400 mb-2 cursor-pointer mt-4">Análise da Restrição r_${restId}</summary>
+                     <div class="pl-4 mt-2 space-y-1">
+                        <p class="font-mono text-sm text-slate-400 break-all"><strong>Original:</strong> ${restName}</p>
+                        <p class="font-mono"><strong>Status:</strong> ${status} (Folga: ${formatNumber(slack)})</p>
+                        <p class="font-mono"><strong>Equação:</strong> ${formatNumber(lowerBound)} &le; ${formatNumber(calculatedValue)} &le; ${formatNumber(upperBound)}</p>
+                        <h4 class="font-semibold pt-2">Composta por:</h4>
+                         <div class="overflow-auto max-h-40">
+                         <table class="w-full text-left text-sm">
+                            <thead class="bg-slate-700/50 sticky top-0"><tr><th class="p-2">ID Var</th><th class="p-2">Coef.</th><th class="p-2">Valor</th><th class="p-2">Total</th></tr></thead>
+                             <tbody class="divide-y divide-slate-700/50">
+                                ${restriction.variables.map(v => `<tr>
+                                    <td class="p-2 font-mono">v_${varNameIdMap.get(v.name)}</td>
+                                    <td class="p-2 font-mono">${v.weight}</td>
+                                    <td class="p-2 font-mono">${formatNumber(solutionMap.get(v.name))}</td>
+                                    <td class="p-2 font-mono">${formatNumber(v.weight * solutionMap.get(v.name))}</td>
+                                    </tr>`).join('')}
+                            </tbody>
+                         </table>
+                        </div>
+                    </div>
+                `;
+                infoPanel.appendChild(restDetail);
+            }
+             if (!varName && !restName) {
+                infoPanel.innerHTML = `<p class="text-slate-400">Clique num nó do grafo ou pesquise um ID para ver a análise detalhada.</p>`;
+            }
+        }
+
+        function renderRestrictionsTable(restrictions, solutionMap, restNameIdMap) {
+            const tbody = document.getElementById('restrictions-tbody');
+            tbody.innerHTML = '';
+            const epsilon = 1e-6;
+            const sortedRestrictions = [...restrictions].sort((a,b) => restNameIdMap.get(a.name) - restNameIdMap.get(b.name));
+
+            sortedRestrictions.forEach(r => {
+                const calculatedValue = r.variables.reduce((acc, v) => acc + (v.weight * (solutionMap.get(v.name) || 0)), 0);
+                const lowerBound = r.bigger_than !== undefined ? r.bigger_than : -Infinity, upperBound = r.less_than !== undefined ? r.less_than : Infinity;
+                let status, statusClass, slack;
+                if (Math.abs(calculatedValue - lowerBound) < epsilon || Math.abs(calculatedValue - upperBound) < epsilon) { status = 'Ativa'; statusClass = 'bg-amber-500/10 text-amber-400'; slack = 0.0; } else { status = 'Inativa'; statusClass = 'bg-sky-500/10 text-sky-400'; slack = isFinite(upperBound) ? upperBound - calculatedValue : calculatedValue - lowerBound; }
+                tbody.innerHTML += `<tr class="hover:bg-slate-700/50"><td class="p-3 font-semibold text-slate-200 font-mono" title="${r.name}">r_${restNameIdMap.get(r.name)}</td><td class="p-3 font-mono">${formatNumber(lowerBound)}</td><td class="p-3 font-mono font-bold text-white">${formatNumber(calculatedValue)}</td><td class="p-3 font-mono">${formatNumber(upperBound)}</td><td class="p-3 font-mono text-cyan-400">${formatNumber(slack)}</td><td class="p-3"><span class="px-2 py-1 text-xs font-semibold rounded-full ${statusClass}">${status}</span></td></tr>`;
+            });
+        }
+
+        function renderMathNotation(params, allVarNames, varNameIdMap, restNameIdMap) {
+            const objectiveDiv = document.getElementById('math-objective');
+            const variablesDiv = document.getElementById('math-variables');
+            const constraintsDiv = document.getElementById('math-constraints');
+
+            const op = params.configurations.operation === 'MAX' ? '\\max' : '\\min';
+            let objectiveTerms = params.goal.map(v => {
+                let sign = v.weight >= 0 ? '+' : '-';
+                let weight = Math.abs(v.weight);
+                let varName = `x_{${varNameIdMap.get(v.name)}}`;
+                return ` ${sign} ${weight} \\cdot ${varName}`;
+            }).join('');
+            if (objectiveTerms.trim().startsWith('+')) objectiveTerms = objectiveTerms.trim().substring(1).trim();
+            objectiveDiv.textContent = `$$ ${op} Z = ${objectiveTerms} $$`;
+
+            const binaryVars = new Set();
+            params.restrictions.forEach(r => { if (r.name.startsWith('binary_check') && r.variables.length === 1) binaryVars.add(r.variables[0].name); });
+            let variablesText = allVarNames.map(v => {
+                let varName = `x_{${varNameIdMap.get(v)}}`;
+                return binaryVars.has(v) ? `${varName} \\in \\{0, 1\\}` : `${varName} \\in \\mathbb{Z}_{\\ge 0}`;
+            }).join(', \\quad ');
+            variablesDiv.textContent = `$$ ${variablesText} $$`;
+
+            constraintsDiv.innerHTML = '';
+            const sortedRestrictions = [...params.restrictions].sort((a,b) => restNameIdMap.get(a.name) - restNameIdMap.get(b.name));
+            sortedRestrictions.forEach(r => {
+                let lhsTerms = r.variables.map(v => {
+                    let sign = v.weight >= 0 ? '+' : '-';
+                    let weight = Math.abs(v.weight) === 1 ? '' : Math.abs(v.weight);
+                    let varName = `x_{${varNameIdMap.get(v.name)}}`;
+                    return ` ${sign} ${weight} ${varName}`;
+                }).join('');
+                if (lhsTerms.trim().startsWith('+')) lhsTerms = lhsTerms.trim().substring(1).trim();
+                let relation = '';
+                if (r.less_than !== undefined && r.bigger_than !== undefined) relation = `${r.bigger_than} \\le ${lhsTerms} \\le ${r.less_than}`;
+                else if (r.less_than !== undefined) relation = `${lhsTerms} \\le ${r.less_than}`;
+                else if (r.bigger_than !== undefined) relation = `${lhsTerms} \\ge ${r.bigger_than}`;
+                const restrictionEl = document.createElement('div');
+                restrictionEl.textContent = `$$ r_{${restNameIdMap.get(r.name)}}: \\quad ${relation} $$`;
+                constraintsDiv.appendChild(restrictionEl);
+            });
+        }
+        
+        function renderIdMappingTables(varMap, restMap) {
+            const varTbody = document.getElementById('mapping-vars-tbody');
+            const restTbody = document.getElementById('mapping-rests-tbody');
+            varTbody.innerHTML = '';
+            restTbody.innerHTML = '';
+
+            for (const [name, id] of [...varMap.entries()].sort((a,b) => a[1] - b[1])) {
+                varTbody.innerHTML += `<tr class="hover:bg-slate-700/50"><td class="p-3 font-mono font-bold text-sky-400">v_${id}</td><td class="p-3 font-mono text-slate-400 break-all">${name}</td></tr>`;
+            }
+            for (const [name, id] of [...restMap.entries()].sort((a,b) => a[1] - b[1])) {
+                restTbody.innerHTML += `<tr class="hover:bg-slate-700/50"><td class="p-3 font-mono font-bold text-amber-400">r_${id}</td><td class="p-3 font-mono text-slate-400 break-all">${name}</td></tr>`;
+            }
+        }
+    </script>
+</body>
+</html>
+
