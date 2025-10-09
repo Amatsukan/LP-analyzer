@@ -61,6 +61,14 @@
         }
         /* KaTeX styling */
         .katex { font-size: 1.1em !important; }
+        .sandbox-input {
+            background-color: #1e293b; /* slate-800 */
+            border: 1px solid #334155; /* slate-700 */
+            border-radius: 4px;
+            padding: 4px 8px;
+            width: 100%;
+            color: #e2e8f0; /* slate-200 */
+        }
     </style>
 </head>
 <body class="text-slate-300 p-4 sm-p-6">
@@ -92,6 +100,7 @@
                     <button class="tab-button" data-tab="objective">Análise da F.O.</button>
                     <button class="tab-button" data-tab="solution">Análise da Solução</button>
                     <button class="tab-button" data-tab="structure">Estrutura do Modelo</button>
+                    <button class="tab-button" data-tab="sandbox">Sandbox</button>
                     <button class="tab-button" data-tab="math">Notação Matemática</button>
                     <button class="tab-button" data-tab="mapping">Mapeamento de IDs</button>
                 </nav>
@@ -225,6 +234,49 @@
                         </div>
                     </div>
                 </div>
+                
+                 <!-- Sandbox -->
+                <div id="tab-sandbox" class="tab-content">
+                    <div class="bg-slate-800 p-6 rounded-lg mb-6">
+                        <h2 class="text-2xl font-bold mb-3 text-white">Simulação da Função Objetivo</h2>
+                        <p id="sandbox-objective-value" class="text-3xl font-bold text-indigo-400">0.0000</p>
+                    </div>
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <div class="bg-slate-800 p-6 rounded-lg">
+                            <h2 class="text-xl font-bold mb-4 text-white">Parâmetros Editáveis</h2>
+                             <div class="overflow-auto max-h-[65vh]">
+                                <table class="w-full text-left">
+                                    <thead class="bg-slate-700 sticky top-0">
+                                        <tr>
+                                            <th class="p-3">ID da Variável</th>
+                                            <th class="p-3">Peso na F.O.</th>
+                                            <th class="p-3">Valor</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="sandbox-vars-tbody" class="divide-y divide-slate-700/50"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                         <div class="bg-slate-800 p-6 rounded-lg">
+                            <h2 class="text-xl font-bold mb-4 text-white">Análise de Restrições</h2>
+                            <button id="reset-sandbox-btn" class="mb-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded">Resetar para Solução Ótima</button>
+                             <div class="overflow-auto max-h-[65vh]">
+                                <table class="w-full text-left">
+                                    <thead class="bg-slate-700 sticky top-0">
+                                        <tr>
+                                            <th class="p-3">ID da Restrição</th>
+                                            <th class="p-3">Limite Inf.</th>
+                                            <th class="p-3">Valor Simulado</th>
+                                            <th class="p-3">Limite Sup.</th>
+                                            <th class="p-3">Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="sandbox-rests-tbody" class="divide-y divide-slate-700/50"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
 
 
                 <!-- Notação Matemática -->
@@ -330,7 +382,6 @@
             reader.onload = (e) => {
                 try {
                     const parsedData = JSON.parse(e.target.result);
-                    // Adapt to handle both new ('input'/'output') and old ('json_input'/'response') structures.
                     const finalData = parsedData.input ? { json_input: { params: parsedData.input }, response: parsedData.output } : parsedData;
                     processAndVisualize(finalData);
                 } catch (error) {
@@ -372,7 +423,6 @@
             const params = data.json_input.params;
             const result = data.response.result;
             
-            // Source of Truth: All variables defined in the INPUT
             const paramVarNames = new Set([...(params.goal || []).map(v => v.name), ...(params.restrictions || []).flatMap(r => r.variables.map(v => v.name))]);
             const allVarNames = [...paramVarNames].sort();
 
@@ -381,9 +431,8 @@
             const varNameIdMap = new Map(allVarNames.map((name, i) => [name, i]));
             const restNameIdMap = new Map(restrictionNames.map((name, i) => [name, i]));
             
-            // Use output to get solution values, defaulting to 0
             const solutionMap = new Map();
-            allVarNames.forEach(name => solutionMap.set(name, 0)); // Default all to 0
+            allVarNames.forEach(name => solutionMap.set(name, 0)); 
             (result.goal || []).forEach(item => solutionMap.set(item.name, item.value));
 
             modelData = { params, result, allVarNames, restrictionNames, varNameIdMap, restNameIdMap, solutionMap };
@@ -392,25 +441,27 @@
             document.getElementById('objective-value').textContent = parseFloat(result.numeric_value).toFixed(4);
             document.getElementById('model-structure').textContent = `${allVarNames.length} variáveis, ${restrictionNames.length} restrições`;
             
-            renderObjectiveAnalysis(params.goal, result.numeric_value, varNameIdMap, solutionMap);
-            drawSolutionChart(allVarNames, varNameIdMap, solutionMap);
-            renderSolutionAnalysis(allVarNames, params.goal, varNameIdMap, solutionMap);
+            renderObjectiveAnalysis();
+            drawSolutionChart();
+            renderSolutionAnalysis();
             setupStructureGraph();
-            renderRestrictionsTable(params.restrictions, solutionMap, restNameIdMap);
-            renderMathNotation(params, allVarNames, varNameIdMap, restNameIdMap);
-            renderIdMappingTables(varNameIdMap, restNameIdMap);
+            renderRestrictionsTable();
+            renderSandbox();
+            renderMathNotation();
+            renderIdMappingTables();
 
             resultsContainer.classList.remove('hidden');
         }
 
-        // --- Funções de Gráficos e Tabelas ---
-        function renderObjectiveAnalysis(goal, resultValue, varNameIdMap, solutionMap) {
+        // --- Funções de Renderização ---
+        function renderObjectiveAnalysis() {
+            const { params, result, varNameIdMap, solutionMap } = modelData;
             const tbody = document.getElementById('objective-tbody');
             tbody.innerHTML = '';
-            document.getElementById('objective-total-val').textContent = formatNumber(resultValue);
+            document.getElementById('objective-total-val').textContent = formatNumber(result.numeric_value);
             let totalPositive = 0, totalNegative = 0;
             
-            const goalParams = goal || [];
+            const goalParams = params.goal || [];
             const sortedGoal = [...goalParams].sort((a,b) => varNameIdMap.get(a.name) - varNameIdMap.get(b.name));
 
             sortedGoal.forEach(v => {
@@ -424,189 +475,100 @@
             document.getElementById('objective-negative-val').textContent = formatNumber(totalNegative);
         }
 
-        function drawSolutionChart(allVarNames, varNameIdMap, solutionMap) {
+        function drawSolutionChart() {
+            const { allVarNames, varNameIdMap, solutionMap } = modelData;
             const ctx = document.getElementById('solutionChart').getContext('2d');
-            
             const sortedVarNames = [...allVarNames].sort((a, b) => varNameIdMap.get(a) - varNameIdMap.get(b));
-            
             const originalLabels = sortedVarNames;
             const mappedLabels = sortedVarNames.map(name => `v_${varNameIdMap.get(name)}`);
             const values = sortedVarNames.map(name => solutionMap.get(name) || 0);
-
             if (solutionChartInstance) solutionChartInstance.destroy();
             solutionChartInstance = new Chart(ctx, { type: 'bar', data: { labels: mappedLabels, datasets: [{ label: 'Valor na Solução', data: values, backgroundColor: 'rgba(99, 102, 241, 0.7)', borderColor: 'rgba(129, 140, 248, 1)', borderWidth: 1, borderRadius: 4, }] }, options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { color: '#94a3b8' }, grid: { color: '#334155' } }, x: { ticks: { color: '#94a3b8' }, grid: { display: false } } }, plugins: { legend: { display: false }, tooltip: { callbacks: { title: (tooltipItems) => originalLabels[tooltipItems[0].dataIndex] } } } } });
         }
         
-        function renderSolutionAnalysis(allVarNames, paramsGoal, varNameIdMap, solutionMap) {
+        function renderSolutionAnalysis() {
+            const { allVarNames, params, varNameIdMap, solutionMap } = modelData;
             const tbody = document.getElementById('solution-tbody');
             tbody.innerHTML = '';
-            
-            const goalCoeffMap = new Map((paramsGoal || []).map(v => [v.name, v.weight]));
+            const goalCoeffMap = new Map((params.goal || []).map(v => [v.name, v.weight]));
             const sortedVarNames = [...allVarNames].sort((a,b) => varNameIdMap.get(a) - varNameIdMap.get(b));
-
             sortedVarNames.forEach(name => {
                 const coeff = goalCoeffMap.get(name) || 0;
                 const value = solutionMap.get(name) || 0;
-                tbody.innerHTML += `
-                    <tr class="hover:bg-slate-700/50">
-                        <td class="p-3 font-mono font-bold text-sky-400" title="${name}">v_${varNameIdMap.get(name)}</td>
-                        <td class="p-3 font-mono font-bold text-white">${formatNumber(value)}</td>
-                        <td class="p-3 font-mono ${coeff > 0 ? 'text-green-400' : coeff < 0 ? 'text-red-400' : ''}">${formatNumber(coeff)}</td>
-                    </tr>
-                `;
+                tbody.innerHTML += `<tr class="hover:bg-slate-700/50"><td class="p-3 font-mono font-bold text-sky-400" title="${name}">v_${varNameIdMap.get(name)}</td><td class="p-3 font-mono font-bold text-white">${formatNumber(value)}</td><td class="p-3 font-mono ${coeff > 0 ? 'text-green-400' : coeff < 0 ? 'text-red-400' : ''}">${formatNumber(coeff)}</td></tr>`;
             });
         }
 
        function setupStructureGraph() {
-            if (graphInstance) {
-                graphInstance.destroy();
-            }
+            if (graphInstance) graphInstance.destroy();
             const { params, allVarNames, restrictionNames, varNameIdMap, restNameIdMap } = modelData;
             const canvas = document.getElementById('structureGraph');
             const varSearch = document.getElementById('var-search');
             const restSearch = document.getElementById('rest-search');
             const ctx = canvas.getContext('2d');
-
             const varNodes = allVarNames.map(name => ({ id: `v_${varNameIdMap.get(name)}`, originalName: name, type: 'variable', radius: 4, x: 0, y: 0, neighbors: new Set() }));
             const restNodes = restrictionNames.map(name => ({ id: `r_${restNameIdMap.get(name)}`, originalName: name, type: 'restriction', radius: 4, x: 0, y: 0, neighbors: new Set() }));
-            
             const nodes = [...varNodes, ...restNodes];
             const nodeMap = new Map(nodes.map(n => [n.id, n]));
-
             (params.restrictions || []).forEach(r => {
                 const rNode = nodeMap.get(`r_${restNameIdMap.get(r.name)}`);
                 r.variables.forEach(v => {
                     const vNode = nodeMap.get(`v_${varNameIdMap.get(v.name)}`);
-                    if (rNode && vNode) {
-                        rNode.neighbors.add(vNode);
-                        vNode.neighbors.add(rNode);
-                    }
+                    if (rNode && vNode) { rNode.neighbors.add(vNode); vNode.neighbors.add(rNode); }
                 });
             });
-
             let selectedNode = null;
-
-            const resize = () => {
-                const container = canvas.parentElement;
-                canvas.width = container.clientWidth;
-                canvas.height = container.clientHeight;
-                calculateLayout();
-                draw();
-            };
-            
+            const resize = () => { const container = canvas.parentElement; canvas.width = container.clientWidth; canvas.height = container.clientHeight; calculateLayout(); draw(); };
             const calculateLayout = () => {
-                const width = canvas.width;
-                const height = canvas.height;
-                const varX = width * 0.2;
-                const restX = width * 0.8;
-
-                varNodes.forEach((node, i) => {
-                    node.x = varX;
-                    node.y = (i + 1) * (height / (varNodes.length + 1));
-                });
-                restNodes.forEach((node, i) => {
-                    node.x = restX;
-                    node.y = (i + 1) * (height / (restNodes.length + 1));
-                });
-
+                const width = canvas.width, height = canvas.height;
+                const varX = width * 0.2, restX = width * 0.8;
+                varNodes.forEach((node, i) => { node.x = varX; node.y = (i + 1) * (height / (varNodes.length + 1)); });
+                restNodes.forEach((node, i) => { node.x = restX; node.y = (i + 1) * (height / (restNodes.length + 1)); });
                 for (let iter = 0; iter < 10; iter++) {
                     [restNodes, varNodes].forEach((partition) => {
-                        partition.forEach(node => {
-                            node.barycenter = node.neighbors.size > 0 ? [...node.neighbors].reduce((sum, neighbor) => sum + neighbor.y, 0) / node.neighbors.size : node.y;
-                        });
+                        partition.forEach(node => { node.barycenter = node.neighbors.size > 0 ? [...node.neighbors].reduce((sum, n) => sum + n.y, 0) / node.neighbors.size : node.y; });
                         partition.sort((a, b) => a.barycenter - b.barycenter);
-                        partition.forEach((node, i) => {
-                            node.y = (i + 1) * (height / (partition.length + 1));
-                        });
+                        partition.forEach((node, i) => { node.y = (i + 1) * (height / (partition.length + 1)); });
                     });
                 }
             };
-
             const draw = () => {
-                 if (!ctx) return;
+                if (!ctx) return;
                 ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-                const highlightedEdges = new Set();
-                const neighbors = new Set();
+                const highlightedEdges = new Set(), neighbors = new Set();
                 if (selectedNode) {
                     neighbors.add(selectedNode);
-                    selectedNode.neighbors.forEach(neighbor => {
-                        neighbors.add(neighbor);
-                        highlightedEdges.add(`${selectedNode.id}-${neighbor.id}`);
-                        highlightedEdges.add(`${neighbor.id}-${selectedNode.id}`);
-                    });
+                    selectedNode.neighbors.forEach(n => { neighbors.add(n); highlightedEdges.add(`${selectedNode.id}-${n.id}`); highlightedEdges.add(`${n.id}-${selectedNode.id}`); });
                 }
-                
                 varNodes.forEach(node => {
-                    node.neighbors.forEach(neighbor => {
-                        const isHighlighted = highlightedEdges.has(`${node.id}-${neighbor.id}`);
-                        ctx.beginPath();
-                        ctx.moveTo(node.x, node.y);
-                        ctx.lineTo(neighbor.x, neighbor.y);
+                    node.neighbors.forEach(n => {
+                        const isHighlighted = highlightedEdges.has(`${node.id}-${n.id}`);
+                        ctx.beginPath(); ctx.moveTo(node.x, node.y); ctx.lineTo(n.x, n.y);
                         ctx.strokeStyle = isHighlighted ? '#a5b4fc' : (selectedNode ? '#334155' : '#475569');
-                        ctx.lineWidth = isHighlighted ? 1 : 0.5;
-                        ctx.stroke();
+                        ctx.lineWidth = isHighlighted ? 1 : 0.5; ctx.stroke();
                     });
                 });
-
                 nodes.forEach(node => {
                     const isHighlighted = neighbors.has(node);
                     ctx.beginPath();
-                    if (node.type === 'variable') {
-                        ctx.fillStyle = isHighlighted ? '#818cf8' : '#4f46e5';
-                        ctx.arc(node.x, node.y, node.radius, 0, 2 * Math.PI);
-                    } else {
-                        ctx.fillStyle = isHighlighted ? '#fbbf24' : '#f59e0b';
-                        ctx.rect(node.x - node.radius, node.y - node.radius, node.radius * 2, node.radius * 2);
-                    }
-                    if (!selectedNode || isHighlighted) {
-                        ctx.fill();
-                    }
+                    if (node.type === 'variable') { ctx.fillStyle = isHighlighted ? '#818cf8' : '#4f46e5'; ctx.arc(node.x, node.y, node.radius, 0, 2 * Math.PI); } 
+                    else { ctx.fillStyle = isHighlighted ? '#fbbf24' : '#f59e0b'; ctx.rect(node.x - node.radius, node.y - node.radius, node.radius * 2, node.radius * 2); }
+                    if (!selectedNode || isHighlighted) ctx.fill();
                 });
             };
-            
-            const getNodeAtPos = (x, y) => {
-                for (const node of nodes) {
-                    const dist = Math.sqrt((node.x - x)**2 + (node.y - y)**2);
-                    if (dist < node.radius + 3) return node;
-                }
-                return null;
-            };
-
-            canvas.onclick = e => {
-                const rect = canvas.getBoundingClientRect();
-                const node = getNodeAtPos(e.clientX - rect.left, e.clientY - rect.top);
-                selectedNode = node;
-                draw();
-                if (node) {
-                    updateInfoPanel(node.type === 'variable' ? node.originalName : null, node.type === 'restriction' ? node.originalName : null);
-                }
-            };
-            
+            const getNodeAtPos = (x, y) => { for (const n of nodes) { if (Math.sqrt((n.x - x)**2 + (n.y - y)**2) < n.radius + 3) return n; } return null; };
+            canvas.onclick = e => { const rect = canvas.getBoundingClientRect(); selectedNode = getNodeAtPos(e.clientX - rect.left, e.clientY - rect.top); draw(); if (selectedNode) updateInfoPanel(selectedNode.type === 'variable' ? selectedNode.originalName : null, selectedNode.type === 'restriction' ? selectedNode.originalName : null); };
             const handleSearch = (type) => (e) => {
                 const query = e.target.value.toLowerCase().replace(`${type}_`, '');
-                if (!query && query !== '0') {
-                    selectedNode = null;
-                    draw();
-                    return;
-                }
-                const id = parseInt(query, 10);
-                if (isNaN(id)) return;
-
-                const targetId = `${type}_${id}`;
-                selectedNode = nodeMap.get(targetId);
-                draw();
-                if (selectedNode) {
-                     updateInfoPanel(selectedNode.type === 'variable' ? selectedNode.originalName : null, selectedNode.type === 'restriction' ? selectedNode.originalName : null);
-                }
+                if (!query && query !== '0') { selectedNode = null; draw(); return; }
+                const id = parseInt(query, 10); if (isNaN(id)) return;
+                selectedNode = nodeMap.get(`${type}_${id}`); draw();
+                if (selectedNode) updateInfoPanel(selectedNode.type === 'variable' ? selectedNode.originalName : null, selectedNode.type === 'restriction' ? selectedNode.originalName : null);
             };
-
             varSearch.oninput = handleSearch('v');
             restSearch.oninput = handleSearch('r');
             window.addEventListener('resize', resize);
-            
             resize();
-
             graphInstance = { resize, destroy: () => {} };
         }
 
@@ -614,95 +576,32 @@
         function updateInfoPanel(varName, restName) {
             const { params, solutionMap, varNameIdMap, restNameIdMap } = modelData;
             const infoPanel = document.getElementById('structure-info-panel');
-            infoPanel.classList.remove('hidden');
-            infoPanel.innerHTML = ''; // Clear previous content
-
+            infoPanel.classList.remove('hidden'); infoPanel.innerHTML = '';
             if (varName) {
-                const varId = varNameIdMap.get(varName);
-                const varValue = solutionMap.get(varName);
-                const goalVar = (params.goal || []).find(v => v.name === varName);
-                const varObjectiveCoeff = goalVar ? goalVar.weight : 0;
-                
-                const varDetail = document.createElement('details');
-                varDetail.open = true;
-                varDetail.innerHTML = `
-                    <summary class="text-lg font-bold text-sky-400 mb-2 cursor-pointer">Análise da Variável v_${varId}</summary>
-                    <div class="pl-4 mt-2 space-y-1">
-                        <p class="font-mono text-sm text-slate-400 break-all"><strong>Original:</strong> ${varName}</p>
-                        <p class="font-mono"><strong>Valor:</strong> ${formatNumber(varValue)}</p>
-                        <p class="font-mono"><strong>Coef. F.O.:</strong> ${formatNumber(varObjectiveCoeff)}</p>
-                        <h4 class="font-semibold pt-2">Participa em:</h4>
-                        <div class="overflow-auto max-h-40">
-                         <table class="w-full text-left text-sm">
-                            <thead class="bg-slate-700/50 sticky top-0"><tr><th class="p-2">ID Restrição</th><th class="p-2">Coeficiente</th></tr></thead>
-                            <tbody class="divide-y divide-slate-700/50">
-                                ${(params.restrictions || []).filter(r => r.variables.some(v => v.name === varName))
-                                    .map(r => `<tr><td class="p-2 font-mono">r_${restNameIdMap.get(r.name)}</td><td class="p-2 font-mono">${r.variables.find(v => v.name === varName).weight}</td></tr>`).join('')}
-                            </tbody>
-                         </table>
-                        </div>
-                    </div>
-                `;
+                const varId = varNameIdMap.get(varName), varValue = solutionMap.get(varName);
+                const goalVar = (params.goal || []).find(v => v.name === varName), varObjectiveCoeff = goalVar ? goalVar.weight : 0;
+                const varDetail = document.createElement('details'); varDetail.open = true;
+                varDetail.innerHTML = `<summary class="text-lg font-bold text-sky-400 mb-2 cursor-pointer">Análise da Variável v_${varId}</summary><div class="pl-4 mt-2 space-y-1"><p class="font-mono text-sm text-slate-400 break-all"><strong>Original:</strong> ${varName}</p><p class="font-mono"><strong>Valor:</strong> ${formatNumber(varValue)}</p><p class="font-mono"><strong>Coef. F.O.:</strong> ${formatNumber(varObjectiveCoeff)}</p><h4 class="font-semibold pt-2">Participa em:</h4><div class="overflow-auto max-h-40"><table class="w-full text-left text-sm"><thead class="bg-slate-700/50 sticky top-0"><tr><th class="p-2">ID Restrição</th><th class="p-2">Coeficiente</th></tr></thead><tbody class="divide-y divide-slate-700/50">${(params.restrictions || []).filter(r => r.variables.some(v => v.name === varName)).map(r => `<tr><td class="p-2 font-mono">r_${restNameIdMap.get(r.name)}</td><td class="p-2 font-mono">${r.variables.find(v => v.name === varName).weight}</td></tr>`).join('')}</tbody></table></div></div>`;
                 infoPanel.appendChild(varDetail);
             }
-
             if (restName) {
-                const restId = restNameIdMap.get(restName);
-                const restriction = (params.restrictions || []).find(r => r.name === restName);
+                const restId = restNameIdMap.get(restName), restriction = (params.restrictions || []).find(r => r.name === restName);
                 const calculatedValue = restriction.variables.reduce((acc, v) => acc + (v.weight * (solutionMap.get(v.name) || 0)), 0);
-                const lowerBound = restriction.bigger_than !== undefined ? restriction.bigger_than : -Infinity;
-                const upperBound = restriction.less_than !== undefined ? restriction.less_than : Infinity;
-                const epsilon = 1e-6;
-                let status, slack;
-                 if (Math.abs(calculatedValue - lowerBound) < epsilon || Math.abs(calculatedValue - upperBound) < epsilon) {
-                    status = `<span class="px-2 py-1 text-xs font-semibold rounded-full bg-amber-500/10 text-amber-400">Ativa</span>`;
-                    slack = 0.0;
-                } else {
-                    status = `<span class="px-2 py-1 text-xs font-semibold rounded-full bg-sky-500/10 text-sky-400">Inativa</span>`;
-                    slack = isFinite(upperBound) ? upperBound - calculatedValue : calculatedValue - lowerBound;
-                }
-                
-                const restDetail = document.createElement('details');
-                restDetail.open = true;
-                restDetail.innerHTML = `
-                    <summary class="text-lg font-bold text-amber-400 mb-2 cursor-pointer mt-4">Análise da Restrição r_${restId}</summary>
-                     <div class="pl-4 mt-2 space-y-1">
-                        <p class="font-mono text-sm text-slate-400 break-all"><strong>Original:</strong> ${restName}</p>
-                        <p class="font-mono"><strong>Status:</strong> ${status} (Folga: ${formatNumber(slack)})</p>
-                        <p class="font-mono"><strong>Equação:</strong> ${formatNumber(lowerBound)} &le; ${formatNumber(calculatedValue)} &le; ${formatNumber(upperBound)}</p>
-                        <h4 class="font-semibold pt-2">Composta por:</h4>
-                         <div class="overflow-auto max-h-40">
-                         <table class="w-full text-left text-sm">
-                            <thead class="bg-slate-700/50 sticky top-0"><tr><th class="p-2">ID Var</th><th class="p-2">Coef.</th><th class="p-2">Valor</th><th class="p-2">Total</th></tr></thead>
-                             <tbody class="divide-y divide-slate-700/50">
-                                ${restriction.variables.map(v => {
-                                    const value = solutionMap.get(v.name) || 0;
-                                    return `<tr>
-                                    <td class="p-2 font-mono">v_${varNameIdMap.get(v.name)}</td>
-                                    <td class="p-2 font-mono">${v.weight}</td>
-                                    <td class="p-2 font-mono">${formatNumber(value)}</td>
-                                    <td class="p-2 font-mono">${formatNumber(v.weight * value)}</td>
-                                    </tr>`
-                                }).join('')}
-                                <tr class="font-bold bg-slate-700/50"><td class="p-2" colspan="3">Total</td><td class="p-2 font-mono">${formatNumber(calculatedValue)}</td></tr>
-                            </tbody>
-                         </table>
-                        </div>
-                    </div>
-                `;
+                const lowerBound = restriction.bigger_than !== undefined ? restriction.bigger_than : -Infinity, upperBound = restriction.less_than !== undefined ? restriction.less_than : Infinity;
+                const epsilon = 1e-6; let status, slack;
+                if (Math.abs(calculatedValue - lowerBound) < epsilon || Math.abs(calculatedValue - upperBound) < epsilon) { status = `<span class="px-2 py-1 text-xs font-semibold rounded-full bg-amber-500/10 text-amber-400">Ativa</span>`; slack = 0.0; } else { status = `<span class="px-2 py-1 text-xs font-semibold rounded-full bg-sky-500/10 text-sky-400">Inativa</span>`; slack = isFinite(upperBound) ? upperBound - calculatedValue : calculatedValue - lowerBound; }
+                const restDetail = document.createElement('details'); restDetail.open = true;
+                restDetail.innerHTML = `<summary class="text-lg font-bold text-amber-400 mb-2 cursor-pointer mt-4">Análise da Restrição r_${restId}</summary><div class="pl-4 mt-2 space-y-1"><p class="font-mono text-sm text-slate-400 break-all"><strong>Original:</strong> ${restName}</p><p class="font-mono"><strong>Status:</strong> ${status} (Folga: ${formatNumber(slack)})</p><p class="font-mono"><strong>Equação:</strong> ${formatNumber(lowerBound)} &le; ${formatNumber(calculatedValue)} &le; ${formatNumber(upperBound)}</p><h4 class="font-semibold pt-2">Composta por:</h4><div class="overflow-auto max-h-40"><table class="w-full text-left text-sm"><thead class="bg-slate-700/50 sticky top-0"><tr><th class="p-2">ID Var</th><th class="p-2">Coef.</th><th class="p-2">Valor</th><th class="p-2">Total</th></tr></thead><tbody class="divide-y divide-slate-700/50">${restriction.variables.map(v => { const value = solutionMap.get(v.name) || 0; return `<tr><td class="p-2 font-mono">v_${varNameIdMap.get(v.name)}</td><td class="p-2 font-mono">${v.weight}</td><td class="p-2 font-mono">${formatNumber(value)}</td><td class="p-2 font-mono">${formatNumber(v.weight * value)}</td></tr>` }).join('')}<tr class="font-bold bg-slate-700/50"><td class="p-2" colspan="3">Total</td><td class="p-2 font-mono">${formatNumber(calculatedValue)}</td></tr></tbody></table></div></div>`;
                 infoPanel.appendChild(restDetail);
             }
-             if (!varName && !restName) {
-                infoPanel.innerHTML = `<p class="text-slate-400">Clique num nó do grafo ou pesquise um ID para ver a análise detalhada.</p>`;
-            }
+             if (!varName && !restName) infoPanel.innerHTML = `<p class="text-slate-400">Clique num nó do grafo ou pesquise um ID para ver a análise detalhada.</p>`;
         }
 
-        function renderRestrictionsTable(restrictions, solutionMap, restNameIdMap) {
-            const tbody = document.getElementById('restrictions-tbody');
-            tbody.innerHTML = '';
+        function renderRestrictionsTable() {
+            const { params, solutionMap, restNameIdMap } = modelData;
+            const tbody = document.getElementById('restrictions-tbody'); tbody.innerHTML = '';
             const epsilon = 1e-6;
-            const sortedRestrictions = [...(restrictions || [])].sort((a,b) => restNameIdMap.get(a.name) - restNameIdMap.get(b.name));
-
+            const sortedRestrictions = [...(params.restrictions || [])].sort((a,b) => restNameIdMap.get(a.name) - restNameIdMap.get(b.name));
             sortedRestrictions.forEach(r => {
                 const calculatedValue = r.variables.reduce((acc, v) => acc + (v.weight * (solutionMap.get(v.name) || 0)), 0);
                 const lowerBound = r.bigger_than !== undefined ? r.bigger_than : -Infinity, upperBound = r.less_than !== undefined ? r.less_than : Infinity;
@@ -711,8 +610,97 @@
                 tbody.innerHTML += `<tr class="hover:bg-slate-700/50"><td class="p-3 font-semibold text-slate-200 font-mono" title="${r.name}">r_${restNameIdMap.get(r.name)}</td><td class="p-3 font-mono">${formatNumber(lowerBound)}</td><td class="p-3 font-mono font-bold text-white">${formatNumber(calculatedValue)}</td><td class="p-3 font-mono">${formatNumber(upperBound)}</td><td class="p-3 font-mono text-cyan-400">${formatNumber(slack)}</td><td class="p-3"><span class="px-2 py-1 text-xs font-semibold rounded-full ${statusClass}">${status}</span></td></tr>`;
             });
         }
+        
+        function renderSandbox() {
+            const { allVarNames, params, varNameIdMap, restNameIdMap, solutionMap } = modelData;
+            const varsTbody = document.getElementById('sandbox-vars-tbody');
+            const restsTbody = document.getElementById('sandbox-rests-tbody');
+            varsTbody.innerHTML = '';
+            restsTbody.innerHTML = '';
 
-        function renderMathNotation(params, allVarNames, varNameIdMap, restNameIdMap) {
+            const goalCoeffMap = new Map((params.goal || []).map(v => [v.name, v.weight]));
+            
+            allVarNames.forEach(name => {
+                const id = varNameIdMap.get(name);
+                const weight = goalCoeffMap.get(name) || 0;
+                const value = solutionMap.get(name) || 0;
+                varsTbody.innerHTML += `
+                    <tr>
+                        <td class="p-2 font-mono text-sky-400" title="${name}">v_${id}</td>
+                        <td class="p-1"><input type="number" data-name="${name}" data-type="weight" value="${weight}" class="sandbox-input"></td>
+                        <td class="p-1"><input type="number" data-name="${name}" data-type="value" value="${value}" class="sandbox-input"></td>
+                    </tr>
+                `;
+            });
+
+            (params.restrictions || []).forEach(r => {
+                const id = restNameIdMap.get(r.name);
+                 restsTbody.innerHTML += `
+                    <tr id="sandbox-rest-r_${id}">
+                        <td class="p-2 font-mono text-amber-400" title="${r.name}">r_${id}</td>
+                        <td class="p-1"><input type="number" data-name="${r.name}" data-type="lower" value="${r.bigger_than !== undefined ? r.bigger_than : ''}" class="sandbox-input" placeholder="N/A"></td>
+                        <td class="p-2 font-mono font-bold"></td>
+                        <td class="p-1"><input type="number" data-name="${r.name}" data-type="upper" value="${r.less_than !== undefined ? r.less_than : ''}" class="sandbox-input" placeholder="N/A"></td>
+                        <td class="p-2"></td>
+                    </tr>
+                `;
+            });
+
+            document.querySelectorAll('#tab-sandbox input').forEach(input => {
+                input.addEventListener('input', recalculateSandbox);
+            });
+            document.getElementById('reset-sandbox-btn').addEventListener('click', renderSandbox);
+            
+            recalculateSandbox();
+        }
+
+        function recalculateSandbox() {
+            const { params, restNameIdMap } = modelData;
+            
+            const sandboxValues = new Map();
+            const sandboxWeights = new Map();
+            document.querySelectorAll('#sandbox-vars-tbody input').forEach(input => {
+                const name = input.dataset.name;
+                const type = input.dataset.type;
+                const value = parseFloat(input.value) || 0;
+                if (type === 'value') sandboxValues.set(name, value);
+                else sandboxWeights.set(name, value);
+            });
+
+            let newObjectiveValue = 0;
+            for(const [name, weight] of sandboxWeights.entries()) {
+                newObjectiveValue += (sandboxValues.get(name) || 0) * weight;
+            }
+            document.getElementById('sandbox-objective-value').textContent = formatNumber(newObjectiveValue);
+
+            (params.restrictions || []).forEach(r => {
+                const id = restNameIdMap.get(r.name);
+                const row = document.getElementById(`sandbox-rest-r_${id}`);
+                const lowerInput = row.querySelector('input[data-type="lower"]');
+                const upperInput = row.querySelector('input[data-type="upper"]');
+                const valueCell = row.cells[2];
+                const statusCell = row.cells[4];
+
+                const lowerBound = lowerInput.value !== '' ? parseFloat(lowerInput.value) : -Infinity;
+                const upperBound = upperInput.value !== '' ? parseFloat(upperInput.value) : Infinity;
+
+                const newLHS = r.variables.reduce((acc, v) => acc + (v.weight * (sandboxValues.get(v.name) || 0)), 0);
+                valueCell.textContent = formatNumber(newLHS);
+
+                const epsilon = 1e-6;
+                if (newLHS < lowerBound - epsilon || newLHS > upperBound + epsilon) {
+                    statusCell.innerHTML = `<span class="px-2 py-1 text-xs font-semibold rounded-full bg-red-500/10 text-red-400">Violada</span>`;
+                    row.classList.add('bg-red-500/10');
+                } else {
+                    statusCell.innerHTML = `<span class="px-2 py-1 text-xs font-semibold rounded-full bg-green-500/10 text-green-400">OK</span>`;
+                    row.classList.remove('bg-red-500/10');
+                }
+            });
+        }
+
+
+        function renderMathNotation() {
+            const { params, allVarNames, varNameIdMap, restNameIdMap } = modelData;
             const objectiveDiv = document.getElementById('math-objective');
             const variablesDiv = document.getElementById('math-variables');
             const constraintsDiv = document.getElementById('math-constraints');
@@ -755,16 +743,15 @@
             });
         }
         
-        function renderIdMappingTables(varMap, restMap) {
+        function renderIdMappingTables() {
+            const { varNameIdMap, restNameIdMap } = modelData;
             const varTbody = document.getElementById('mapping-vars-tbody');
             const restTbody = document.getElementById('mapping-rests-tbody');
-            varTbody.innerHTML = '';
-            restTbody.innerHTML = '';
-
-            for (const [name, id] of [...varMap.entries()].sort((a,b) => a[1] - b[1])) {
+            varTbody.innerHTML = ''; restTbody.innerHTML = '';
+            for (const [name, id] of [...varNameIdMap.entries()].sort((a,b) => a[1] - b[1])) {
                 varTbody.innerHTML += `<tr class="hover:bg-slate-700/50"><td class="p-3 font-mono font-bold text-sky-400">v_${id}</td><td class="p-3 font-mono text-slate-400 break-all">${name}</td></tr>`;
             }
-            for (const [name, id] of [...restMap.entries()].sort((a,b) => a[1] - b[1])) {
+            for (const [name, id] of [...restNameIdMap.entries()].sort((a,b) => a[1] - b[1])) {
                 restTbody.innerHTML += `<tr class="hover:bg-slate-700/50"><td class="p-3 font-mono font-bold text-amber-400">r_${id}</td><td class="p-3 font-mono text-slate-400 break-all">${name}</td></tr>`;
             }
         }
