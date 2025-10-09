@@ -161,7 +161,7 @@
                         </div>
                     </div>
                     <div class="bg-slate-800 p-6 rounded-lg">
-                        <h2 class="text-xl font-bold mb-4 text-white">Detalhamento por Variável</h2>
+                        <h2 class="text-xl font-bold mb-4 text-white">Detalhamento da Função Objetivo</h2>
                          <div class="overflow-auto max-h-[60vh]">
                             <table class="w-full text-left">
                                 <thead class="bg-slate-700 sticky top-0">
@@ -180,9 +180,24 @@
 
                 <!-- Análise da Solução -->
                 <div id="tab-solution" class="tab-content">
-                     <div class="bg-slate-800 p-4 sm:p-6 rounded-lg canvas-container">
+                     <div class="bg-slate-800 p-4 sm:p-6 rounded-lg canvas-container mb-6">
                         <canvas id="solutionChart"></canvas>
                      </div>
+                     <div class="bg-slate-800 p-6 rounded-lg">
+                        <h2 class="text-xl font-bold mb-4 text-white">Detalhamento da Solução</h2>
+                         <div class="overflow-auto max-h-[60vh]">
+                            <table class="w-full text-left">
+                                <thead class="bg-slate-700 sticky top-0">
+                                    <tr>
+                                        <th class="p-3">ID da Variável</th>
+                                        <th class="p-3">Valor na Solução</th>
+                                        <th class="p-3">Coeficiente na F.O.</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="solution-tbody" class="divide-y divide-slate-700/50"></tbody>
+                            </table>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Estrutura do Modelo -->
@@ -314,7 +329,10 @@
             const reader = new FileReader();
             reader.onload = (e) => {
                 try {
-                    processAndVisualize(JSON.parse(e.target.result));
+                    const parsedData = JSON.parse(e.target.result);
+                    // Adapt to handle both new ('input'/'output') and old ('json_input'/'response') structures.
+                    const finalData = parsedData.input ? { json_input: { params: parsedData.input }, response: parsedData.output } : parsedData;
+                    processAndVisualize(finalData);
                 } catch (error) {
                     alert('Erro ao processar o arquivo JSON. Verifique o formato.');
                     console.error(error);
@@ -336,6 +354,15 @@
                 if (button.dataset.tab === 'structure' && graphInstance) {
                     graphInstance.resize();
                 }
+                
+                if (button.dataset.tab === 'math') {
+                     if (window.renderMathInElement) {
+                        renderMathInElement(document.getElementById('tab-math'), {
+                            delimiters: [ {left: "$$", right: "$$", display: true}, {left: "$", right: "$", display: false} ],
+                            throwOnError: false
+                        });
+                    }
+                }
             });
             button.classList.add('py-2', 'px-4', 'font-semibold', 'rounded-md', 'text-slate-300', 'hover:bg-slate-700', 'mb-2');
         });
@@ -345,13 +372,19 @@
             const params = data.json_input.params;
             const result = data.response.result;
             
-            const allVarNames = [...new Set([...params.goal.map(v => v.name), ...params.restrictions.flatMap(r => r.variables.map(v => v.name))])].sort();
-            const restrictionNames = params.restrictions.map(r => r.name).sort();
+            // Source of Truth: All variables defined in the INPUT
+            const paramVarNames = new Set([...(params.goal || []).map(v => v.name), ...(params.restrictions || []).flatMap(r => r.variables.map(v => v.name))]);
+            const allVarNames = [...paramVarNames].sort();
+
+            const restrictionNames = (params.restrictions || []).map(r => r.name).sort();
 
             const varNameIdMap = new Map(allVarNames.map((name, i) => [name, i]));
             const restNameIdMap = new Map(restrictionNames.map((name, i) => [name, i]));
             
-            const solutionMap = new Map(result.goal.map(item => [item.name, item.value]));
+            // Use output to get solution values, defaulting to 0
+            const solutionMap = new Map();
+            allVarNames.forEach(name => solutionMap.set(name, 0)); // Default all to 0
+            (result.goal || []).forEach(item => solutionMap.set(item.name, item.value));
 
             modelData = { params, result, allVarNames, restrictionNames, varNameIdMap, restNameIdMap, solutionMap };
 
@@ -360,20 +393,14 @@
             document.getElementById('model-structure').textContent = `${allVarNames.length} variáveis, ${restrictionNames.length} restrições`;
             
             renderObjectiveAnalysis(params.goal, result.numeric_value, varNameIdMap, solutionMap);
-            drawSolutionChart(result.goal, varNameIdMap);
+            drawSolutionChart(allVarNames, varNameIdMap, solutionMap);
+            renderSolutionAnalysis(allVarNames, params.goal, varNameIdMap, solutionMap);
             setupStructureGraph();
             renderRestrictionsTable(params.restrictions, solutionMap, restNameIdMap);
             renderMathNotation(params, allVarNames, varNameIdMap, restNameIdMap);
             renderIdMappingTables(varNameIdMap, restNameIdMap);
 
             resultsContainer.classList.remove('hidden');
-
-            if (window.renderMathInElement) {
-                renderMathInElement(document.getElementById('results-container'), {
-                    delimiters: [ {left: "$$", right: "$$", display: true}, {left: "$", right: "$", display: false} ],
-                    throwOnError: false
-                });
-            }
         }
 
         // --- Funções de Gráficos e Tabelas ---
@@ -382,7 +409,10 @@
             tbody.innerHTML = '';
             document.getElementById('objective-total-val').textContent = formatNumber(resultValue);
             let totalPositive = 0, totalNegative = 0;
-            const sortedGoal = [...goal].sort((a,b) => varNameIdMap.get(a.name) - varNameIdMap.get(b.name));
+            
+            const goalParams = goal || [];
+            const sortedGoal = [...goalParams].sort((a,b) => varNameIdMap.get(a.name) - varNameIdMap.get(b.name));
+
             sortedGoal.forEach(v => {
                 const solutionValue = solutionMap.get(v.name) || 0;
                 const contribution = v.weight * solutionValue;
@@ -394,16 +424,39 @@
             document.getElementById('objective-negative-val').textContent = formatNumber(totalNegative);
         }
 
-        function drawSolutionChart(solutionData, varNameIdMap) {
+        function drawSolutionChart(allVarNames, varNameIdMap, solutionMap) {
             const ctx = document.getElementById('solutionChart').getContext('2d');
-            const sortedSolutionData = [...solutionData].sort((a, b) => varNameIdMap.get(a.name) - varNameIdMap.get(b.name));
-            const originalLabels = sortedSolutionData.map(item => item.name);
-            const mappedLabels = sortedSolutionData.map(item => `v_${varNameIdMap.get(item.name)}`);
-            const values = sortedSolutionData.map(item => item.value);
+            
+            const sortedVarNames = [...allVarNames].sort((a, b) => varNameIdMap.get(a) - varNameIdMap.get(b));
+            
+            const originalLabels = sortedVarNames;
+            const mappedLabels = sortedVarNames.map(name => `v_${varNameIdMap.get(name)}`);
+            const values = sortedVarNames.map(name => solutionMap.get(name) || 0);
+
             if (solutionChartInstance) solutionChartInstance.destroy();
             solutionChartInstance = new Chart(ctx, { type: 'bar', data: { labels: mappedLabels, datasets: [{ label: 'Valor na Solução', data: values, backgroundColor: 'rgba(99, 102, 241, 0.7)', borderColor: 'rgba(129, 140, 248, 1)', borderWidth: 1, borderRadius: 4, }] }, options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { color: '#94a3b8' }, grid: { color: '#334155' } }, x: { ticks: { color: '#94a3b8' }, grid: { display: false } } }, plugins: { legend: { display: false }, tooltip: { callbacks: { title: (tooltipItems) => originalLabels[tooltipItems[0].dataIndex] } } } } });
         }
         
+        function renderSolutionAnalysis(allVarNames, paramsGoal, varNameIdMap, solutionMap) {
+            const tbody = document.getElementById('solution-tbody');
+            tbody.innerHTML = '';
+            
+            const goalCoeffMap = new Map((paramsGoal || []).map(v => [v.name, v.weight]));
+            const sortedVarNames = [...allVarNames].sort((a,b) => varNameIdMap.get(a) - varNameIdMap.get(b));
+
+            sortedVarNames.forEach(name => {
+                const coeff = goalCoeffMap.get(name) || 0;
+                const value = solutionMap.get(name) || 0;
+                tbody.innerHTML += `
+                    <tr class="hover:bg-slate-700/50">
+                        <td class="p-3 font-mono font-bold text-sky-400" title="${name}">v_${varNameIdMap.get(name)}</td>
+                        <td class="p-3 font-mono font-bold text-white">${formatNumber(value)}</td>
+                        <td class="p-3 font-mono ${coeff > 0 ? 'text-green-400' : coeff < 0 ? 'text-red-400' : ''}">${formatNumber(coeff)}</td>
+                    </tr>
+                `;
+            });
+        }
+
        function setupStructureGraph() {
             if (graphInstance) {
                 graphInstance.destroy();
@@ -420,7 +473,7 @@
             const nodes = [...varNodes, ...restNodes];
             const nodeMap = new Map(nodes.map(n => [n.id, n]));
 
-            params.restrictions.forEach(r => {
+            (params.restrictions || []).forEach(r => {
                 const rNode = nodeMap.get(`r_${restNameIdMap.get(r.name)}`);
                 r.variables.forEach(v => {
                     const vNode = nodeMap.get(`v_${varNameIdMap.get(v.name)}`);
@@ -447,7 +500,6 @@
                 const varX = width * 0.2;
                 const restX = width * 0.8;
 
-                // Initial layout
                 varNodes.forEach((node, i) => {
                     node.x = varX;
                     node.y = (i + 1) * (height / (varNodes.length + 1));
@@ -457,7 +509,6 @@
                     node.y = (i + 1) * (height / (restNodes.length + 1));
                 });
 
-                // Barycenter heuristic to minimize crossings
                 for (let iter = 0; iter < 10; iter++) {
                     [restNodes, varNodes].forEach((partition) => {
                         partition.forEach(node => {
@@ -569,7 +620,7 @@
             if (varName) {
                 const varId = varNameIdMap.get(varName);
                 const varValue = solutionMap.get(varName);
-                const goalVar = params.goal.find(v => v.name === varName);
+                const goalVar = (params.goal || []).find(v => v.name === varName);
                 const varObjectiveCoeff = goalVar ? goalVar.weight : 0;
                 
                 const varDetail = document.createElement('details');
@@ -585,7 +636,7 @@
                          <table class="w-full text-left text-sm">
                             <thead class="bg-slate-700/50 sticky top-0"><tr><th class="p-2">ID Restrição</th><th class="p-2">Coeficiente</th></tr></thead>
                             <tbody class="divide-y divide-slate-700/50">
-                                ${params.restrictions.filter(r => r.variables.some(v => v.name === varName))
+                                ${(params.restrictions || []).filter(r => r.variables.some(v => v.name === varName))
                                     .map(r => `<tr><td class="p-2 font-mono">r_${restNameIdMap.get(r.name)}</td><td class="p-2 font-mono">${r.variables.find(v => v.name === varName).weight}</td></tr>`).join('')}
                             </tbody>
                          </table>
@@ -597,7 +648,7 @@
 
             if (restName) {
                 const restId = restNameIdMap.get(restName);
-                const restriction = params.restrictions.find(r => r.name === restName);
+                const restriction = (params.restrictions || []).find(r => r.name === restName);
                 const calculatedValue = restriction.variables.reduce((acc, v) => acc + (v.weight * (solutionMap.get(v.name) || 0)), 0);
                 const lowerBound = restriction.bigger_than !== undefined ? restriction.bigger_than : -Infinity;
                 const upperBound = restriction.less_than !== undefined ? restriction.less_than : Infinity;
@@ -624,12 +675,16 @@
                          <table class="w-full text-left text-sm">
                             <thead class="bg-slate-700/50 sticky top-0"><tr><th class="p-2">ID Var</th><th class="p-2">Coef.</th><th class="p-2">Valor</th><th class="p-2">Total</th></tr></thead>
                              <tbody class="divide-y divide-slate-700/50">
-                                ${restriction.variables.map(v => `<tr>
+                                ${restriction.variables.map(v => {
+                                    const value = solutionMap.get(v.name) || 0;
+                                    return `<tr>
                                     <td class="p-2 font-mono">v_${varNameIdMap.get(v.name)}</td>
                                     <td class="p-2 font-mono">${v.weight}</td>
-                                    <td class="p-2 font-mono">${formatNumber(solutionMap.get(v.name))}</td>
-                                    <td class="p-2 font-mono">${formatNumber(v.weight * solutionMap.get(v.name))}</td>
-                                    </tr>`).join('')}
+                                    <td class="p-2 font-mono">${formatNumber(value)}</td>
+                                    <td class="p-2 font-mono">${formatNumber(v.weight * value)}</td>
+                                    </tr>`
+                                }).join('')}
+                                <tr class="font-bold bg-slate-700/50"><td class="p-2" colspan="3">Total</td><td class="p-2 font-mono">${formatNumber(calculatedValue)}</td></tr>
                             </tbody>
                          </table>
                         </div>
@@ -646,7 +701,7 @@
             const tbody = document.getElementById('restrictions-tbody');
             tbody.innerHTML = '';
             const epsilon = 1e-6;
-            const sortedRestrictions = [...restrictions].sort((a,b) => restNameIdMap.get(a.name) - restNameIdMap.get(b.name));
+            const sortedRestrictions = [...(restrictions || [])].sort((a,b) => restNameIdMap.get(a.name) - restNameIdMap.get(b.name));
 
             sortedRestrictions.forEach(r => {
                 const calculatedValue = r.variables.reduce((acc, v) => acc + (v.weight * (solutionMap.get(v.name) || 0)), 0);
@@ -663,17 +718,17 @@
             const constraintsDiv = document.getElementById('math-constraints');
 
             const op = params.configurations.operation === 'MAX' ? '\\max' : '\\min';
-            let objectiveTerms = params.goal.map(v => {
+            let objectiveTerms = (params.goal || []).map(v => {
                 let sign = v.weight >= 0 ? '+' : '-';
                 let weight = Math.abs(v.weight);
                 let varName = `x_{${varNameIdMap.get(v.name)}}`;
                 return ` ${sign} ${weight} \\cdot ${varName}`;
             }).join('');
             if (objectiveTerms.trim().startsWith('+')) objectiveTerms = objectiveTerms.trim().substring(1).trim();
-            objectiveDiv.textContent = `$$ ${op} Z = ${objectiveTerms} $$`;
+            objectiveDiv.textContent = `$$ ${op} Z = ${objectiveTerms || '0'} $$`;
 
             const binaryVars = new Set();
-            params.restrictions.forEach(r => { if (r.name.startsWith('binary_check') && r.variables.length === 1) binaryVars.add(r.variables[0].name); });
+            (params.restrictions || []).forEach(r => { if (r.name.startsWith('binary_check') && r.variables.length === 1) binaryVars.add(r.variables[0].name); });
             let variablesText = allVarNames.map(v => {
                 let varName = `x_{${varNameIdMap.get(v)}}`;
                 return binaryVars.has(v) ? `${varName} \\in \\{0, 1\\}` : `${varName} \\in \\mathbb{Z}_{\\ge 0}`;
@@ -681,7 +736,7 @@
             variablesDiv.textContent = `$$ ${variablesText} $$`;
 
             constraintsDiv.innerHTML = '';
-            const sortedRestrictions = [...params.restrictions].sort((a,b) => restNameIdMap.get(a.name) - restNameIdMap.get(b.name));
+            const sortedRestrictions = [...(params.restrictions || [])].sort((a,b) => restNameIdMap.get(a.name) - restNameIdMap.get(b.name));
             sortedRestrictions.forEach(r => {
                 let lhsTerms = r.variables.map(v => {
                     let sign = v.weight >= 0 ? '+' : '-';
